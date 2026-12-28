@@ -10,24 +10,25 @@
 :root{color-scheme:dark;--sky:#0a1a1c;--ink:#eef0e4;--soft:#a9bdb6;--hot:#ffb6a3}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--sky);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow:hidden;touch-action:pan-x pan-y}
+body{background:var(--sky);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 :focus-visible{outline:2px solid var(--hot);outline-offset:3px;border-radius:4px}
 
 /* The backdrop: dust that shifts a little whenever you drift */
-#dust{position:fixed;left:-15%;top:-15%;width:130%;height:130%;transition:transform 2.4s cubic-bezier(.3,0,.2,1)}
+#dust{position:fixed;left:-15%;top:-15%;width:130%;height:130%}
 #threads{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity .3s}
 #threads line{stroke:var(--soft);stroke-opacity:.35}
-.far #threads{opacity:1;transition:opacity 1s 1.2s}
+.far #threads{opacity:1;transition:opacity 1s .5s}
+.far{cursor:grab}.far.dragging{cursor:grabbing}
 
-/* Each memory is a star. Script sets --x, --y and the classes. */
-.star{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px;opacity:0;transform:translate(var(--x),var(--y));transition:transform 1.7s cubic-bezier(.4,0,.2,1),opacity 1.2s}
-.star::before{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:var(--soft);transition:.4s}
+/* Each memory is a star. Script moves it and sets the classes. */
+.star{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px;opacity:0;transition:opacity 1.2s}
+.star::before{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:var(--soft);transform:scale(var(--size,1));transition:background .4s,box-shadow .4s}
 .star.shown{opacity:.6}
 .star.read::before{width:9px;height:9px;margin:-4.5px;background:var(--ink);box-shadow:0 0 16px 3px #eef0e466}
 .star.read.shown{opacity:1}
 .star.here::before{background:var(--hot);box-shadow:0 0 20px 5px #ffb6a377}
-.star:hover::before{transform:scale(1.7)}
+.star:hover::before{transform:scale(calc(var(--size,1)*1.6))}
 
 /* The memory itself */
 #memory{position:fixed;inset:0;display:grid;place-content:center;padding:0 max(28px,8vw);pointer-events:none;opacity:0;transition:opacity .45s}
@@ -35,7 +36,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 #text{margin:0;max-width:21em;font:400 clamp(25px,min(6.6vw,5.4vh),44px)/1.38 Newsreader,Georgia,serif;text-wrap:pretty}
 #text button{pointer-events:auto;font:inherit;text-shadow:0 0 .35em #ffb6a3b0,0 0 1em #ff9b85a0;padding:.12em 0;margin:-.12em 0}
 #note{margin:16px 0 0;color:var(--soft);font-size:14px;min-height:21px}
-.far #memory{visibility:hidden;opacity:0}
+.far #memory{visibility:hidden;opacity:0;transition:opacity .35s,visibility 0s .35s}
 
 #foot{position:fixed;left:0;right:0;bottom:max(18px,env(safe-area-inset-bottom));text-align:center;pointer-events:none;color:var(--soft)}
 #zoom{pointer-events:auto;min-height:44px;padding:0 18px}
@@ -54,7 +55,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 {
 const $ = id => document.getElementById(id);
 const pick = list => list[Math.floor(Math.random() * list.length)];
-let all = [], here = null, first = null, far = false, timer, drift = [0, 0];
+let all = [], here = null, first = null, far = false, timer;
 
 // Which memories has this visitor read? Kept only in their own browser.
 let read = new Set();
@@ -89,6 +90,13 @@ function mapSky() {
 }
 
 /* ---------- 3. Where each star sits on screen ---------- */
+// The camera is where you are looking in the whole sky. zoom 1 fits everything on screen.
+// push is the zoom you have asked for, which can run past the limit.
+const cam = {x: .5, y: .5, zoom: 1, push: 1};
+const MAX_ZOOM = 5;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const span = () => [innerWidth - 80, innerHeight - 150];
+
 // Up close, five stars sit above and below the words, never behind them.
 const SLOTS = [[-.34, -.33], [.04, -.39], [.35, -.31], [.33, .3], [-.32, .32]];
 function neighbours() {
@@ -97,37 +105,75 @@ function neighbours() {
   const turn = m => Math.atan2(m.wy - here.wy, m.wx - here.wx);
   return near.sort((a, b) => turn(a) - turn(b));
 }
-function place() {
-  const w = innerWidth, h = innerHeight, near = neighbours();
+// The spot a star is heading for right now.
+function target(m) {
+  const w = innerWidth, h = innerHeight, [sw, sh] = span();
+  if (far) return [w / 2 + (m.wx - cam.x) * sw * cam.zoom, h / 2 - 25 + (m.wy - cam.y) * sh * cam.zoom];
+  if (m === here) return [w / 2, h / 2];
+  if (m.slot) return [w * (.5 + m.slot[0]), h * (.5 + m.slot[1])];
+  return [w / 2 + (m.wx - here.wx) * w * 2.5, h / 2 + (m.wy - here.wy) * h * 2.5];
+}
+
+/* ---------- 3b. Movement: one loop draws every frame, and stops when nothing moves ---------- */
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const GLIDE = calm ? 0 : 1700;             // milliseconds to drift between two views
+let glideStart = -1e9, frameId = 0, speed = [0, 0], lines = [], dust = [0, 0], dustFrom = [0, 0];
+
+function frame(now) {
+  frameId = 0;
+  // After you let go of a drag, keep coasting and slow down
+  const coasting = Math.hypot(...speed) > .3;
+  if (coasting) { pan(...speed); speed = speed.map(v => v * .9); }
+
+  // t runs from 0 to 1 while gliding. Easing starts and ends it gently.
+  const t = GLIDE ? clamp((now - glideStart) / GLIDE, 0, 1) : 1;
+  const ease = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+  const between = (from, to) => from + (to - from) * ease;
   for (const m of all) {
-    let x, y, shown = true;
-    const slot = SLOTS[near.indexOf(m)];
-    if (far) { x = 40 + m.wx * (w - 80); y = 50 + m.wy * (h - 150); }
-    else if (m === here) { x = w / 2; y = h / 2; shown = false; }
-    else if (slot) { x = w * (.5 + slot[0]); y = h * (.5 + slot[1]); }
-    else { x = w / 2 + (m.wx - here.wx) * w * 2.5; y = h / 2 + (m.wy - here.wy) * h * 2.5; shown = false; }
-    m.star.style.setProperty('--x', x + 'px');
-    m.star.style.setProperty('--y', y + 'px');
+    const [x, y] = target(m);
+    m.x = between(m.fromX ?? x, x); m.y = between(m.fromY ?? y, y);
+    m.star.style.transform = `translate(${m.x}px,${m.y}px)`;
+  }
+  for (const [line, a, b] of lines) {
+    line.setAttribute('x1', a.x); line.setAttribute('y1', a.y);
+    line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
+  }
+  // The dust moves less than the stars, which makes it feel further away
+  const look = far ? [cam.x, cam.y] : [here.wx, here.wy];
+  dust = [between(dustFrom[0], (.5 - look[0]) * innerWidth * .24), between(dustFrom[1], (.5 - look[1]) * innerHeight * .24)];
+  $('dust').style.transform = `translate(${dust[0]}px,${dust[1]}px)`;
+  document.body.style.setProperty('--size', far ? cam.zoom ** .35 : 1);
+  if (t < 1 || coasting) redraw();
+}
+const redraw = () => { frameId ||= requestAnimationFrame(frame); };
+
+// Glide from wherever everything is now to the new view.
+function place() {
+  const near = neighbours();
+  for (const m of all) {
+    m.slot = SLOTS[near.indexOf(m)];
+    m.fromX = m.x; m.fromY = m.y;
+    const shown = far || !!m.slot;
     m.star.className = 'star' + (shown ? ' shown' : '') + (read.has(m.id) ? ' read' : '') + (m === here ? ' here' : '');
     m.star.disabled = !shown;
     m.star.style.pointerEvents = shown ? '' : 'none';
     m.star.ariaLabel = read.has(m.id) ? 'A memory you have read' : 'An unread memory';
-    m.sx = x; m.sy = y;
   }
+  dustFrom = dust;
+  glideStart = performance.now();
   document.body.classList.toggle('far', far);
   $('zoom').textContent = far ? 'Go back' : 'See the whole sky';
   if (far) drawThreads();
+  redraw();
 }
 // In the whole sky, threads show only between memories already read.
 function drawThreads() {
-  const lines = [];
+  lines = [];
   all.forEach((a, i) => all.slice(i + 1).forEach(b => {
-    if (!shares(a, b) || !read.has(a.id) || !read.has(b.id)) return;
-    const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    l.setAttribute('x1', a.sx); l.setAttribute('y1', a.sy); l.setAttribute('x2', b.sx); l.setAttribute('y2', b.sy);
-    lines.push(l);
+    if (shares(a, b) && read.has(a.id) && read.has(b.id))
+      lines.push([document.createElementNS('http://www.w3.org/2000/svg', 'line'), a, b]);
   }));
-  $('threads').replaceChildren(...lines);
+  $('threads').replaceChildren(...lines.map(l => l[0]));
 }
 
 /* ---------- 4. Showing a memory ---------- */
@@ -148,11 +194,7 @@ function writeText(m) {
   $('note').textContent = m.placeholder ? 'Placeholder, not a real memory' : '';
 }
 function show(m) {
-  if (here && here !== m) {
-    drift = [drift[0] - (m.wx - here.wx) * 60, drift[1] - (m.wy - here.wy) * 60].map(v => Math.max(-90, Math.min(90, v)));
-    $('dust').style.transform = `translate(${drift[0]}px,${drift[1]}px)`;
-  }
-  here = m; far = false;
+  here = m; far = false; speed = [0, 0];
   remember(m.id);
   $('memory').classList.remove('on');
   place();
@@ -167,24 +209,100 @@ function go(m) {
 const fromAddress = () => all.find(m => '#' + m.id === location.hash);
 addEventListener('hashchange', () => show(fromAddress() || first));
 
-/* ---------- 5. Zooming out and in: button, pinch, wheel, Escape ---------- */
-function zoom(out) {
-  if (!here || out === far) return;
-  far = out;
+/* ---------- 5. Moving around: drag, pinch, wheel, keys and the button ---------- */
+function openSky(zoom, x = .5, y = .5) {
+  if (!here) return;
+  Object.assign(cam, {x, y, zoom, push: zoom});
+  far = true;
   place();
 }
-$('zoom').onclick = () => zoom(!far);
-addEventListener('keydown', e => { if (e.key === 'Escape') zoom(!far); });
-addEventListener('wheel', e => { if (Math.abs(e.deltaY) > 8) zoom(e.deltaY > 0); }, {passive: true});
-let pinch = 0;
-const spread = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-addEventListener('touchstart', e => { pinch = e.touches.length === 2 ? spread(e) : 0; }, {passive: true});
-addEventListener('touchmove', e => {
-  if (!pinch || e.touches.length !== 2) return;
-  const ratio = spread(e) / pinch;
-  if (ratio < .8) { zoom(true); pinch = 0; }
-  if (ratio > 1.25) { zoom(false); pinch = 0; }
-}, {passive: true});
+const goBack = () => { if (here) show(here); };
+
+// Slide the sky by a number of screen pixels.
+function pan(dx, dy) {
+  const [sw, sh] = span();
+  cam.x = clamp(cam.x - dx / (sw * cam.zoom), 0, 1);
+  cam.y = clamp(cam.y - dy / (sh * cam.zoom), 0, 1);
+}
+// Zoom while keeping the spot under your fingers still. Going past the limit lands on a memory.
+function zoomAt(px, py, factor) {
+  cam.push = Math.max(1, (factor < 1 ? cam.zoom : cam.push) * factor);
+  if (cam.push > MAX_ZOOM * 1.4) {
+    const near = m => Math.hypot(m.x - px, m.y - py);
+    drag.clear();
+    return go(all.reduce((a, b) => near(b) < near(a) ? b : a));
+  }
+  const dx = px - innerWidth / 2, dy = py - innerHeight / 2 + 25;
+  const next = clamp(cam.push, 1, MAX_ZOOM);
+  pan(-dx, -dy);
+  cam.zoom = next;
+  pan(dx, dy);
+  redraw();
+}
+
+// Fingers (or the mouse) currently on the screen
+const drag = new Map();
+let start = [0, 0], moved = false, lastMove = 0;
+const middle = () => { const p = [...drag.values()]; return [0, 1].map(i => p.reduce((s, q) => s + q[i], 0) / p.length); };
+const gapNow = () => { const [a, b] = drag.values(); return b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0; };
+
+addEventListener('pointerdown', e => {
+  if (e.button) return;
+  if (!drag.size) { moved = false; start = [e.clientX, e.clientY]; }
+  drag.set(e.pointerId, [e.clientX, e.clientY]);
+  speed = [0, 0];
+});
+addEventListener('pointermove', e => {
+  if (!drag.has(e.pointerId) || !here) return;
+  const from = middle(), gap = gapNow();
+  drag.set(e.pointerId, [e.clientX, e.clientY]);
+  const to = middle();
+  if (!moved) {
+    // A small wobble is still a tap
+    if (drag.size < 2 && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 10) return;
+    moved = true;
+    document.body.classList.add('dragging');
+    if (!far) openSky(2.2, here.wx, here.wy);   // pulling on a memory takes you out into the sky around it
+  }
+  if (!far) return;
+  const step = [to[0] - from[0], to[1] - from[1]];
+  pan(...step);
+  speed = drag.size === 1 && !calm ? speed.map((v, i) => v * .6 + step[i] * .4) : [0, 0];
+  lastMove = performance.now();
+  if (gap && gapNow()) zoomAt(to[0], to[1], gapNow() / gap);
+  cancelAnimationFrame(frameId); frameId = 0;
+  const coast = speed; speed = [0, 0];          // no coasting while a finger is down
+  frame(performance.now());
+  speed = coast;
+});
+function lift(e) {
+  if (!drag.delete(e.pointerId) || drag.size) return;
+  document.body.classList.remove('dragging');
+  if (!moved || !far || performance.now() - lastMove > 80) speed = [0, 0];
+  if (moved) setTimeout(() => { moved = false; }, 50);
+  if (here) redraw();
+}
+addEventListener('pointerup', lift);
+addEventListener('pointercancel', lift);
+// Letting go of a drag on top of a star should not open it
+addEventListener('click', e => { if (moved && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+addEventListener('wheel', e => {
+  e.preventDefault();
+  if (!here) return;
+  if (!far) { if (e.deltaY > 8) openSky(3, here.wx, here.wy); return; }
+  zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY, -60, 60) * (e.ctrlKey ? .01 : .003)));
+}, {passive: false});
+
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') return far ? goBack() : openSky(1);
+  if (!far) return;
+  const way = {ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60]}[e.key];
+  if (way) { pan(...way); redraw(); }
+  if (e.key === '+' || e.key === '=') zoomAt(innerWidth / 2, innerHeight / 2 - 25, 1.25);
+  if (e.key === '-') zoomAt(innerWidth / 2, innerHeight / 2 - 25, .8);
+});
+$('zoom').onclick = () => far ? goBack() : openSky(1);
 
 /* ---------- 6. The dust behind everything ---------- */
 function drawDust() {
@@ -214,6 +332,8 @@ fetch('memories.json').then(r => r.json()).then(list => {
   for (const m of all) {
     m.star = document.createElement('button');
     m.star.onclick = () => go(m);
+    // Tabbing to a star that is off screen brings it into view
+    m.star.onfocus = () => { if (far && !drag.size && (m.x < 0 || m.y < 0 || m.x > innerWidth || m.y > innerHeight)) { cam.x = m.wx; cam.y = m.wy; redraw(); } };
     $('sky').append(m.star);
   }
   first = fromAddress() || pick(all);   // somewhere different each visit
