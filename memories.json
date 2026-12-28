@@ -1,0 +1,14 @@
+[
+{"id": "p1", "placeholder": true, "text": "The radio was still on in the kitchen. The kettle had boiled dry.", "things": ["radio", "kettle"]},
+{"id": "p2", "placeholder": true, "text": "A blanket on the back seat, folded the way she folded them. Sand fell out.", "things": ["blanket", "sand"]},
+{"id": "p3", "placeholder": true, "text": "We carried the couch down four flights and left it on the grass. Then the rain.", "things": ["couch", "rain"]},
+{"id": "p4", "placeholder": true, "text": "The fence had one loose board. It was just wide enough.", "things": ["fence"]},
+{"id": "p5", "placeholder": true, "text": "He shook the sand from his shoes at the door. There were no other shoes.", "things": ["sand", "shoes", "door"]},
+{"id": "p6", "placeholder": true, "text": "The door was green that year. Someone had painted over the number.", "things": ["door"]},
+{"id": "p7", "placeholder": true, "text": "The rain stopped and nobody moved. My umbrella was still open.", "things": ["rain", "umbrella"]},
+{"id": "p8", "placeholder": true, "text": "The dog barked at six every night. Then it was quarter past.", "things": ["dog"]},
+{"id": "p9", "placeholder": true, "text": "Two cups by the kettle. I put one back.", "things": ["kettle"]},
+{"id": "p10", "placeholder": true, "text": "An umbrella on the train, still wet. I got off at the next stop.", "things": ["umbrella", "train"]},
+{"id": "p11", "placeholder": true, "text": "The train window was cold. She had drawn a small house on it.", "things": ["train"]},
+{"id": "p12", "placeholder": true, "text": "A pair of shoes on the fence, laces tied together. They were there all summer.", "things": ["shoes", "fence"]}
+]

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recollections</title>
+<meta name="description" content="Small moments, one at a time.">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400&family=Figtree:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--sky:#0a1a1c;--ink:#eef0e4;--soft:#a9bdb6;--hot:#ffb6a3}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--sky);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--hot);outline-offset:3px;border-radius:4px}
+
+/* The backdrop: a little dust, and two sheets of smoke sliding slowly over each other */
+#back{position:fixed;inset:-15%}
+#back canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+#back .smoke{left:50%;top:50%;width:180vmax;height:180vmax;margin:-90vmax;animation:drift 95s ease-in-out infinite alternate}
+#back .smoke+.smoke{animation:drift 140s ease-in-out infinite alternate-reverse;opacity:.7}
+@keyframes drift{from{transform:translate(-7%,4%) rotate(-5deg) scale(1)}to{transform:translate(7%,-4%) rotate(6deg) scale(1.15)}}
+
+/* Each memory is a star. Script moves it and sets the classes. */
+.star{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px;opacity:0;transition:opacity 1.2s}
+.star::before{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:var(--soft);transition:background .4s,box-shadow .4s,transform .4s}
+.star.shown{opacity:.6}
+.star.read::before{background:var(--ink);box-shadow:0 0 14px 3px #eef0e455}
+.star.read.shown{opacity:.95}
+.star.here::before{background:var(--hot);box-shadow:0 0 18px 5px #ffb6a366}
+.star:hover::before{transform:scale(1.6)}
+.star.asleep{opacity:.07;transition:opacity 3s}
+
+/* The memory itself */
+#memory{position:fixed;inset:0;display:grid;place-content:center;padding:0 max(28px,8vw);pointer-events:none;opacity:0;transition:opacity .45s}
+#memory.on{opacity:1;transition:opacity 1.6s}
+#text{margin:0;max-width:21em;font:400 clamp(25px,min(6.6vw,5.4vh),44px)/1.38 Newsreader,Georgia,serif;text-wrap:pretty}
+#text button{pointer-events:auto;font:inherit;text-shadow:0 0 .35em #ffb6a3b0,0 0 1em #ff9b85a0;padding:.12em 0;margin:-.12em 0}
+#note{margin:16px 0 0;color:var(--soft);font-size:14px;min-height:21px}
+.wander{cursor:grab}
+.wander #memory{visibility:hidden;opacity:0;transition:opacity .35s,visibility 0s .35s}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="back" aria-hidden="true"><canvas id="dust"></canvas><canvas class="smoke"></canvas><canvas class="smoke"></canvas></div>
+<div id="sky"></div>
+<main id="memory" aria-live="polite"><p id="text"></p><p id="note"></p></main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- 1. Settings you can change ---------- */
+const STARS_PER_SCREEN = 3;            // how crowded the dark is while wandering
+const GLIDE = calm ? 0 : 1700;         // milliseconds to drift from one memory to the next
+const SLEEP_AFTER = 60;                // seconds of stillness before the stars nod off
+// Where the few nearby stars sit around a memory, measured from the middle of the screen
+const SLOTS = [[-.33, -.33], [.31, -.37], [.12, .35]];
+
+let all = [], here = null, first = null, wandering = false, timer;
+
+// Which memories has this visitor read? Kept only in their own browser.
+let read = new Set();
+try { read = new Set(JSON.parse(localStorage.getItem('read')) || []); } catch {}
+const remember = id => { read.add(id); try { localStorage.setItem('read', JSON.stringify([...read])); } catch {} };
+
+/* ---------- 2. Links: two memories connect when they share a thing ---------- */
+const shares = (a, b) => a !== b && a.things.some(t => b.things.includes(t));
+const withThing = (thing, not) => all.filter(m => m !== not && m.things.includes(thing));
+
+/* ---------- 3. The layout of the dark: linked memories pull together, all others push apart ---------- */
+function layOut() {
+  all.forEach((m, i) => { const r = Math.sqrt(i + 1), a = i * 2.4; m.wx = r * Math.cos(a); m.wy = r * Math.sin(a); });
+  for (let step = 0; step < 250; step++) {
+    const heat = 0.1 * (1 - step / 250);
+    for (const a of all) {
+      let fx = -a.wx * 0.15, fy = -a.wy * 0.15;           // gentle pull to the middle
+      for (const b of all) {
+        if (a === b) continue;
+        const dx = a.wx - b.wx, dy = a.wy - b.wy, d = Math.hypot(dx, dy) || 0.01;
+        const push = 1.5 / d - (shares(a, b) ? d * 0.5 : 0);
+        fx += dx / d * push; fy += dy / d * push;
+      }
+      a.wx += fx * heat; a.wy += fy * heat;
+    }
+  }
+  // Scale everything to run from 0 to 1
+  for (const k of ['wx', 'wy']) {
+    const v = all.map(m => m[k]), lo = Math.min(...v), size = Math.max(...v) - lo || 1;
+    all.forEach(m => { m[k] = (m[k] - lo) / size; });
+  }
+}
+
+/* ---------- 4. Where each star is, and how it moves ---------- */
+const cam = {x: .5, y: .5};            // where you are looking while wandering
+// The dark grows as memories are added, so it never gets crowded
+const span = () => { const s = Math.sqrt(all.length / STARS_PER_SCREEN); return [innerWidth * s, innerHeight * s]; };
+
+function nearby() {
+  const gap = m => Math.hypot(m.wx - here.wx, m.wy - here.wy) + (shares(m, here) ? 0 : 2) + (read.has(m.id) ? 1 : 0);
+  return all.filter(m => m !== here).sort((a, b) => gap(a) - gap(b)).slice(0, SLOTS.length);
+}
+// The spot a star is heading for right now.
+function target(m) {
+  const w = innerWidth, h = innerHeight, [sw, sh] = span();
+  if (!wandering && m === here) return [w / 2, h / 2];
+  if (!wandering && m.slot) return [w * (.5 + m.slot[0]), h * (.5 + m.slot[1])];
+  const from = wandering ? cam : {x: here.wx, y: here.wy};
+  return [w / 2 + (m.wx - from.x) * sw, h / 2 + (m.wy - from.y) * sh];
+}
+
+// One loop draws every frame, and stops when nothing moves.
+let glideStart = -1e9, frameId = 0, speed = [0, 0], back = [0, 0], backFrom = [0, 0];
+function frame(now) {
+  frameId = 0;
+  // After you let go of a drag, keep coasting and slow down
+  const coasting = Math.hypot(...speed) > .3;
+  if (coasting) { pan(...speed); speed = speed.map(v => v * .93); }
+
+  // t runs from 0 to 1 while gliding. Easing starts and ends it gently.
+  const t = GLIDE ? clamp((now - glideStart) / GLIDE, 0, 1) : 1;
+  const ease = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+  const between = (from, to) => from + (to - from) * ease;
+  for (const m of all) {
+    const [x, y] = target(m);
+    m.x = between(m.fromX ?? x, x); m.y = between(m.fromY ?? y, y);
+    m.star.style.transform = `translate(${m.x}px,${m.y}px)`;
+  }
+  // The smoke moves less than the stars, which makes it feel further away
+  const [lx, ly] = wandering ? [cam.x, cam.y] : [here.wx, here.wy];
+  back = [between(backFrom[0], (.5 - lx) * innerWidth * .28), between(backFrom[1], (.5 - ly) * innerHeight * .28)];
+  $('back').style.transform = `translate(${back[0]}px,${back[1]}px)`;
+  if (t < 1 || coasting) redraw();
+}
+const redraw = () => { frameId ||= requestAnimationFrame(frame); };
+
+// Glide from wherever everything is now to the new view.
+function place() {
+  const near = nearby();
+  for (const m of all) {
+    m.slot = SLOTS[near.indexOf(m)];
+    m.fromX = m.x; m.fromY = m.y;
+    const shown = wandering || !!m.slot;
+    m.star.className = 'star' + (shown ? ' shown' : '') + (read.has(m.id) ? ' read' : '') + (m === here ? ' here' : '');
+    m.star.disabled = !shown;
+    m.star.style.pointerEvents = shown ? '' : 'none';
+    m.star.ariaLabel = read.has(m.id) ? 'A memory you have read' : 'An unread memory';
+  }
+  backFrom = back;
+  glideStart = performance.now();
+  document.body.classList.toggle('wander', wandering);
+  redraw();
+}
+
+/* ---------- 5. Showing a memory ---------- */
+function writeText(m) {
+  const linked = m.things.filter(t => withThing(t, m).length);
+  const safe = linked.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const parts = safe.length ? m.text.split(new RegExp(`\\b(${safe.join('|')})\\b`, 'i')) : [m.text];
+  $('text').replaceChildren(...parts.map(part => {
+    if (!linked.includes(part.toLowerCase())) return part;
+    const b = document.createElement('button');
+    b.textContent = part;
+    b.onclick = () => {
+      const options = withThing(part.toLowerCase(), m), unread = options.filter(o => !read.has(o.id));
+      go(pick(unread.length ? unread : options));
+    };
+    return b;
+  }));
+  $('note').textContent = m.placeholder ? 'Placeholder, not a real memory' : '';
+}
+function show(m) {
+  here = m; wandering = false; speed = [0, 0];
+  remember(m.id);
+  $('memory').classList.remove('on');
+  place();
+  clearTimeout(timer);
+  timer = setTimeout(() => { writeText(m); $('memory').classList.add('on'); }, 900);
+}
+// The address keeps the memory's id, so the Back button works and one memory can be linked to.
+function go(m) {
+  if (location.hash === '#' + m.id || m === here) show(m); else location.hash = m.id;
+}
+const fromAddress = () => all.find(m => '#' + m.id === location.hash);
+addEventListener('hashchange', () => show(fromAddress() || first));
+
+/* ---------- 6. Wandering: drag to leave a memory, tap the dark to return to it ---------- */
+function leave() {
+  cam.x = here.wx; cam.y = here.wy;
+  wandering = true;
+  place();
+}
+function pan(dx, dy) {
+  const [sw, sh] = span();
+  cam.x = clamp(cam.x - dx / sw, 0, 1);
+  cam.y = clamp(cam.y - dy / sh, 0, 1);
+}
+
+let finger = null, start = [0, 0], last = [0, 0], moved = false, lastMove = 0;
+addEventListener('pointerdown', e => {
+  if (e.button || finger !== null) return;
+  finger = e.pointerId; moved = false;
+  start = last = [e.clientX, e.clientY];
+  speed = [0, 0];
+});
+addEventListener('pointermove', e => {
+  if (e.pointerId !== finger || !here) return;
+  const at = [e.clientX, e.clientY];
+  if (!moved && Math.hypot(at[0] - start[0], at[1] - start[1]) < 10) return;   // a small wobble is still a tap
+  moved = true;
+  if (!wandering) leave();
+  const step = [at[0] - last[0], at[1] - last[1]];
+  last = at; lastMove = performance.now();
+  pan(...step);
+  const coast = calm ? [0, 0] : speed.map((v, i) => v * .6 + step[i] * .4);
+  speed = [0, 0];                      // no coasting while a finger is down
+  cancelAnimationFrame(frameId);
+  frame(performance.now());
+  speed = coast;
+});
+function lift(e) {
+  if (e.pointerId !== finger) return;
+  finger = null;
+  if (!moved || performance.now() - lastMove > 80) speed = [0, 0];
+  if (here) redraw();
+  if (moved) setTimeout(() => { moved = false; }, 50);
+}
+addEventListener('pointerup', lift);
+addEventListener('pointercancel', lift);
+addEventListener('click', e => {
+  // Letting go of a drag on top of a star should not open it
+  if (moved && e.detail) { e.stopPropagation(); e.preventDefault(); return; }
+  if (wandering && !e.target.closest('button')) show(here);
+}, true);
+addEventListener('wheel', e => {
+  e.preventDefault();
+  if (!here || Math.abs(e.deltaX) + Math.abs(e.deltaY) < 3) return;
+  if (!wandering) leave();
+  pan(-e.deltaX, -e.deltaY);
+  redraw();
+}, {passive: false});
+addEventListener('keydown', e => {
+  if (!here) return;
+  if (e.key === 'Escape' && wandering) return show(here);
+  const way = {ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60]}[e.key];
+  if (!way) return;
+  if (!wandering) leave();
+  pan(...way);
+  redraw();
+});
+
+/* ---------- 7. Dust and smoke ---------- */
+function drawDust() {
+  const c = $('dust'), w = c.width = innerWidth * 1.3, h = c.height = innerHeight * 1.3, g = c.getContext('2d');
+  let seed = 7;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  g.fillStyle = '#d5e2d8';
+  for (let i = 0; i < w * h / 12000; i++) {
+    g.globalAlpha = .06 + rnd() * .2;
+    g.beginPath(); g.arc(rnd() * w, rnd() * h, .4 + rnd() * .6, 0, 7); g.fill();
+  }
+}
+// Smoke is random noise, bent by more random noise so that it curls. It is painted
+// once on a small canvas and stretched, which blurs it for free.
+function drawSmoke(c, seed, [r, g, b], strength) {
+  const n = c.width = c.height = 220, ctx = c.getContext('2d'), img = ctx.createImageData(n, n);
+  const spot = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7 + seed) * 43758.5453; return s - Math.floor(s); };
+  const smooth = t => t * t * (3 - 2 * t);
+  const noise = (x, y) => {
+    const X = Math.floor(x), Y = Math.floor(y), u = smooth(x - X), v = smooth(y - Y);
+    const top = spot(X, Y) * (1 - u) + spot(X + 1, Y) * u, low = spot(X, Y + 1) * (1 - u) + spot(X + 1, Y + 1) * u;
+    return top * (1 - v) + low * v;
+  };
+  const layers = (x, y) => noise(x, y) * .5 + noise(x * 2, y * 2) * .25 + noise(x * 4, y * 4) * .15 + noise(x * 8, y * 8) * .1;
+  for (let i = 0; i < n * n; i++) {
+    const x = i % n / n * 4, y = Math.floor(i / n) / n * 4;
+    const bend = layers(x + 9, y + 3) * 2, curl = layers(x + 2, y + 17) * 2;
+    const v = clamp((layers(x + bend, y + curl) - .3) / .6, 0, 1) ** 2;   // squared, so most of it is barely there
+    const edge = clamp(6 * Math.min(x, y, 4 - x, 4 - y) / 4, 0, 1);   // fade out before the canvas ends
+    img.data.set([r, g, b, v * edge * strength], i * 4);
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/* ---------- 8. Sleepy stars: leave the page alone and they nod off one by one ---------- */
+let napTimer, napping = [];
+function sleep() {
+  const awake = all.filter(m => !m.star.disabled).sort(() => Math.random() - .5);
+  napping = awake.map((m, i) => setTimeout(() => m.star.classList.add('asleep'), i * 1600));
+}
+function wake() {
+  clearTimeout(napTimer);
+  napping.forEach(clearTimeout);
+  napping = [];
+  all.forEach(m => m.star.classList.remove('asleep'));
+  napTimer = setTimeout(sleep, SLEEP_AFTER * 1000);
+}
+
+/* ---------- 9. Start ---------- */
+drawDust();
+const [near, far] = document.querySelectorAll('.smoke');
+drawSmoke(near, 3, [126, 164, 156], 120);
+drawSmoke(far, 11, [150, 136, 134], 90);
+addEventListener('resize', () => { drawDust(); if (here) place(); });
+fetch('memories.json').then(r => r.json()).then(list => {
+  all = list;
+  layOut();
+  for (const m of all) {
+    m.star = document.createElement('button');
+    m.star.onclick = () => go(m);
+    // Tabbing to a star that is off screen brings it into view
+    m.star.onfocus = () => { if (wandering && finger === null && (m.x < 0 || m.y < 0 || m.x > innerWidth || m.y > innerHeight)) { cam.x = m.wx; cam.y = m.wy; redraw(); } };
+    $('sky').append(m.star);
+  }
+  first = fromAddress() || pick(all);   // somewhere different each visit
+  show(first);
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'hashchange']) addEventListener(type, wake, {passive: true, capture: true});
+  wake();
+}).catch(() => {
+  $('text').textContent = 'The sky could not load. Please try again.';
+  $('memory').classList.add('on');
+});
+}
+</script>
+</body>
+</html>
