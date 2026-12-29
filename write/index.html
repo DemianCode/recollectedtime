@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- This page may only run its own script and may only talk to GitHub. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://api.github.com; img-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Write a recollection</title>
+<meta name="theme-color" content="#0a1a1c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f2527;--deep:#0a1a1c;--ink:#eef0e4;--soft:#a9bdb6;--line:#35504f;--hot:#ff9b85;--serif:Newsreader,Georgia,serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding:28px max(5vw,18px)}
+.in{max-width:760px;margin:auto}
+h1,h2{font:500 30px/1.1 var(--serif);margin:0}
+h2{font-size:26px}
+p{margin:0}
+a{color:var(--hot)}
+button,input,.btn{font:inherit;color:inherit}
+button,.btn{min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+button:hover,.btn:hover{border-color:var(--soft)}
+button:disabled{opacity:.45;cursor:default}
+.main{background:var(--hot);border-color:var(--hot);color:#25100b;font-weight:600}
+input:not([type=file]){width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--deep)}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.soft{color:var(--soft)}
+[hidden]{display:none!important}
+
+#write{background:var(--deep);padding-top:20px}
+#sync{font-size:14px;margin-bottom:18px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+#sync button{min-height:36px;padding:4px 12px}
+textarea{display:block;width:100%;min-height:150px;margin:14px 0 8px;padding:0;border:0;outline:0!important;resize:none;background:none;color:var(--ink);font:400 clamp(24px,5vw,34px)/1.36 var(--serif);caret-color:var(--hot);field-sizing:content}
+textarea::placeholder{color:#6f8983}
+.bar{height:3px;background:var(--line)}
+.bar i{display:block;height:100%;width:0;background:var(--soft)}
+.bar.over i{background:var(--hot)}
+#flags{list-style:none;margin:14px 0;padding:0;display:grid;gap:8px}
+#flags b{color:var(--hot);font-weight:600}
+#count{margin-left:auto;font-variant-numeric:tabular-nums}
+#msg{margin-top:12px;min-height:24px}
+
+#glow{margin:18px 0;padding:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#words{font:400 23px/1.5 var(--serif);margin:10px 0}
+#words button{display:inline;min-height:0;padding:.1em 0;border:0;border-radius:4px;font:inherit}
+#words .maybe{text-decoration:underline dotted 1px var(--soft);text-underline-offset:.22em}
+#words [aria-pressed=true]{text-decoration:none;text-shadow:0 0 .35em #ffb6a3,0 0 1em #ff9b85}
+
+#tabs{margin:18px 0 12px;gap:8px}
+#tabs button{padding:6px 12px}
+#tabs [aria-pressed=true]{background:var(--ink);color:var(--deep);border-color:var(--ink)}
+#list{list-style:none;margin:0;padding:0}
+#list li{padding:22px 0;border-bottom:1px solid var(--line)}
+#list .t{font:400 21px/1.4 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:6px}
+#list .g{text-shadow:0 0 .4em #ff9b85}
+#list .retired .t{color:var(--soft)}
+#list .row{margin-top:12px}
+.ask{margin-top:14px;padding:14px 16px;background:var(--deep);border-radius:8px}
+#empty{padding:28px 0}
+details{border-top:1px solid var(--line)}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;min-height:52px;display:flex;align-items:center;font-weight:600}
+summary::before{content:"+";width:1.2em;color:var(--hot);font-size:20px}
+details[open] summary::before{content:"\2212"}
+details>div,details>ol{padding-bottom:18px;display:grid;gap:14px}
+ol{margin:0;padding-left:1.4em}
+#setup ol{display:grid;gap:22px;margin:22px 0}
+#setup li>p{margin-bottom:10px}
+#toast{position:fixed;left:16px;right:16px;bottom:16px;max-width:420px;margin:auto;padding:10px 10px 10px 18px;background:var(--ink);color:var(--deep);border-radius:8px;display:flex;align-items:center;justify-content:space-between}
+#toast button{border-color:var(--deep);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<section id="setup" class="band" hidden><div class="in">
+  <h1>Connect to GitHub</h1>
+  <p class="soft" style="margin-top:10px">You do this once on each phone or computer.</p>
+  <ol>
+    <li><p>Make a <b>private</b> repo for your drafts, called <b id="draftsName"></b>. Leave it empty.</p>
+      <a class="btn" id="newRepo" target="_blank" rel="noopener">Make the drafts repo</a></li>
+    <li><p>Make an access key. Most of the form is filled in. Under "Repository access", choose <b>Only select repositories</b> and pick <b id="bothNames"></b>. Nothing else.</p>
+      <a class="btn" id="newKey" target="_blank" rel="noopener">Make the key</a></li>
+    <li><p>Paste the key here. It stays on this device and is only ever sent to GitHub.</p>
+      <input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="Access key" placeholder="github_pat_...">
+      <button id="connect" class="main" style="margin-top:12px">Connect</button>
+      <p id="setupMsg" class="soft" role="status" style="margin-top:12px"></p></li>
+  </ol>
+  <button id="later">Skip for now, keep drafts on this device</button>
+</div></section>
+
+<section id="write" class="band"><div class="in">
+  <div id="sync" class="soft"><span id="syncText" role="status"></span><button id="syncBtn">Sync</button></div>
+  <h1 id="heading">Write a memory</h1>
+  <textarea id="text" aria-labelledby="heading" aria-describedby="count" placeholder="One moment. One solid thing."></textarea>
+  <div class="bar" id="bar"><i></i></div>
+  <ul id="flags" aria-live="polite"></ul>
+  <div id="glow" hidden>
+    <p class="soft">Tap the words that should glow.</p>
+    <p id="words"></p>
+    <p id="links" class="soft"></p>
+  </div>
+  <div class="row">
+    <button id="save" class="main" disabled>Save draft</button>
+    <button id="cancel" hidden>Cancel edit</button>
+    <button id="prompt">Give me a start</button>
+    <span id="count" class="soft">0 of 140</span>
+  </div>
+  <p id="msg" class="soft" role="status"></p>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>Your memories</h2>
+  <div id="tabs" class="row"></div>
+  <input id="search" type="search" placeholder="Search, e.g. blanket" aria-label="Search memories">
+  <ul id="list"></ul>
+  <p id="empty" class="soft"></p>
+
+  <div style="margin-top:32px">
+  <details><summary>The eight rules</summary><ol>
+    <li>One moment. A single photo, or a few seconds of film.</li>
+    <li>One solid thing. A blanket, a fence, a song.</li>
+    <li>Never name the feeling.</li>
+    <li>Leave something out. The reader should have one question left.</li>
+    <li>End on something plain.</li>
+    <li>140 characters at most. Aim for about 90.</li>
+    <li>Protect people. No surnames, exact dates or addresses.</li>
+    <li>Stay in one viewpoint. "I", or watching from outside.</li>
+  </ol></details>
+  <details><summary>The site</summary><div>
+    <p><a id="siteLink" target="_blank" rel="noopener">Open Recollections</a></p>
+    <p class="soft" id="siteText"></p>
+    <div><button id="clearPlaceholders" hidden>Remove the placeholders</button></div>
+  </div></details>
+  <details><summary>Backup and settings</summary><div>
+    <div class="row"><button id="backup">Download a backup</button><label class="btn">Bring in a file<input id="import" type="file" accept=".json,application/json" hidden></label></div>
+    <p class="soft">"Bring in a file" reads a backup from here, or the export from the earlier notebook. Everything from the notebook arrives as a draft.</p>
+    <div class="row"><button id="reconnect">Change the access key</button><button id="forget">Remove the key from this device</button></div>
+  </div></details>
+  </div>
+</div></section>
+
+<div id="toast" role="status" hidden><span>Memory deleted</span><button id="undo">Undo</button></div>
+<script src="write.js"></script>
+</body>
+</html>
